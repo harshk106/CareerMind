@@ -1,0 +1,39 @@
+# Environment & Secrets — NEVER commit these
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+env/
+venv/
+.venv/
+*.egg-info/
+dist/
+build/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Data — keep sample, ignore personal
+data/my_resume.txt
+data/scored_jobs.json
+data/profile_cache.json
+
+# Generated output
+output/
+
+# Next.js
+.next/
+next-env.d.ts
+
+# Node
+node_modules/

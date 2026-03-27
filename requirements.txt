@@ -1,0 +1,7 @@
+ollama>=0.3.0
+pypdf2>=3.0.0
+streamlit==1.41.0
+requests==2.32.3
+python-dotenv==1.0.1
+pydantic==2.10.3
+openai>=1.0.0

@@ -1,0 +1,45 @@
+Harsh Kumbhat
+Mumbai | harshkumbhat4@gmail.com | LinkedIn
+
+PROFILE
+Software Engineer (AI) with more than 1 year of experience building and deploying 
+agentic AI systems and LLM-powered applications in production. Experienced in 
+multi-agent orchestration, Retrieval-Augmented Generation (RAG), Python-based 
+systems, and AWS Bedrock for enterprise and regulatory workflows.
+
+TECHNICAL SKILLS
+Programming: Python
+LLMs & Agent Frameworks: AWS Bedrock, LangChain, LangGraph
+Retrieval & Search: RAG, Embeddings, Hybrid Search (Vector + Keyword), Amazon OpenSearch Serverless
+Databases: Amazon DynamoDB, PostgreSQL
+Cloud: AWS (IAM, S3, Lambda, API Gateway)
+Backend: FastAPI
+
+EXPERIENCE
+HDFC Asset Management Company — Software Engineer (AI) | 2024–present
+
+Agentic Compliance RAG System
+- Designed and deployed a production-grade, agentic RAG-based compliance assistant 
+  grounded in SEBI Regulations, Master Circulars, and Informal Guidance.
+- Implemented multi-step agent workflows in Python using LangChain, integrating 
+  retrieval, tool invocation, and conversational memory with authority-aware context handling.
+- Reduced manual regulatory document lookup efforts by ~60-70%.
+- Built auditability and traceability into the system by persisting retrieval context, 
+  reasoning metadata, and interactions in Amazon DynamoDB.
+
+Unified Employee AI Assistant (HR, IT, Compliance, Infosec)
+- Architected a LangGraph-based multi-agent system to autonomously route employee 
+  queries across HR, IT, Compliance, and Infosec domains.
+- Implemented intent classification, agent planning, and tool-driven execution.
+- Integrated OpenSearch hybrid retrieval (vector + keyword) with strict department-level 
+  access controls to enforce data isolation and security.
+- Lowered response turnaround from hours/days to near real-time.
+
+NDPMS Portfolio Approval Web Application
+- Replaced manual, email-driven workflows with a centralized production-grade web application.
+- Developed backend APIs using FastAPI and designed normalized relational schemas in PostgreSQL.
+- Enforced validation rules, approval sequencing, and audit trails.
+
+EDUCATION
+Dwarkadas J Sanghvi College of Engineering | 2020–2024
+B.Tech | Electronics and Telecommunication Engineering | CGPA: 8.8
