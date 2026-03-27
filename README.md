@@ -10,17 +10,15 @@ Built by an AI Engineer who got tired of bad job boards.
 
 CareerMind is an agentic AI system that turns your resume into a structured profile, then scores real job listings against it — going far beyond keyword matching.
 
-**Resume Parser → Job Discovery → Intelligent Scoring**
-
 ```
-Your Resume (raw text)
+Your Resume (PDF or text)
         ↓
-Claude extracts structured profile
+Local LLM (Ollama) extracts structured profile
 (skills depth, seniority, domain expertise, gaps)
-        ↓  
+        ↓
 JSearch API fetches real jobs across LinkedIn, Indeed, Glassdoor
         ↓
-Claude scores each job with deep technical reasoning
+LLM scores each job with deep technical reasoning
 (not keywords — actual fit, production experience, domain relevance)
         ↓
 Ranked job feed with CareerFit scores, gaps, and positioning tips
@@ -46,10 +44,11 @@ Every job gets a score out of 100:
 ## Tech Stack
 
 ```
-AI Layer        Claude API (claude-sonnet-4)     Reasoning engine
-Job Data        JSearch API via RapidAPI          Real listings
-UI              Streamlit                         Fast, clean
-Language        Python 3.11+
+AI Layer        Ollama (local LLMs)              Runs 100% locally, no API costs
+Job Data        JSearch API via RapidAPI          Real listings from LinkedIn, Indeed, Glassdoor
+Frontend        Next.js 16 + Tailwind CSS         Dark UI, score rings, settings modal
+Backend         FastAPI + Uvicorn                 REST API, PDF parsing, parallel scoring
+Language        Python 3.11+ / TypeScript
 ```
 
 ---
@@ -58,38 +57,61 @@ Language        Python 3.11+
 
 ### Prerequisites
 - Python 3.11+
-- [Anthropic API Key](https://console.anthropic.com)
+- Node.js 18+
+- [Ollama](https://ollama.com) installed and running locally
 - [RapidAPI Key](https://rapidapi.com) → subscribe to JSearch (free tier)
 
-### Installation
+### 1. Clone & install
 
 ```bash
-# Clone the repo
 git clone https://github.com/harshk106/careermind.git
 cd careermind
 
-# Create virtual environment
+# Python backend
 python -m venv venv
-source venv/bin/activate  # Mac/Linux
-# venv\Scripts\activate   # Windows
-
-# Install dependencies
+venv\Scripts\activate        # Windows
+# source venv/bin/activate   # Mac/Linux
 pip install -r requirements.txt
+pip install -r backend/requirements.txt
 
-# Set up environment variables
+# Frontend
+cd frontend
+npm install
+cd ..
+```
+
+### 2. Pull a local model
+
+```bash
+ollama pull qwen2.5:3b      # fast, recommended
+# or
+ollama pull llama3:instruct  # more capable, slower
+```
+
+### 3. Set up environment
+
+```bash
 cp .env.example .env
-# Edit .env and add your API keys
-
-# Run the app
-streamlit run app.py
+# Add your RapidAPI key to .env
 ```
 
-### Environment Variables
+### 4. Run
 
-```env
-ANTHROPIC_API_KEY=your_anthropic_api_key
-RAPIDAPI_KEY=your_rapidapi_key
+```bash
+.\start.bat       # Windows — starts both servers
 ```
+
+Or manually:
+
+```bash
+# Terminal 1 — Backend (port 8000)
+uvicorn backend.main:app --reload --port 8000
+
+# Terminal 2 — Frontend (port 3000)
+cd frontend && npm run dev
+```
+
+Open **http://localhost:3000**
 
 ---
 
@@ -97,36 +119,43 @@ RAPIDAPI_KEY=your_rapidapi_key
 
 ```
 careermind/
-├── app.py                  # Streamlit UI
+├── backend/
+│   ├── main.py             # FastAPI app — parse, score, find-jobs endpoints
+│   └── requirements.txt
 ├── core/
-│   ├── resume_parser.py    # Claude-powered resume → structured profile
+│   ├── resume_parser.py    # Ollama-powered resume → structured profile
 │   ├── job_fetcher.py      # JSearch API → normalized job listings
-│   └── job_scorer.py       # Claude-powered job scoring engine
+│   └── job_scorer.py       # Ollama-powered job scoring engine (parallel)
+├── frontend/
+│   ├── app/                # Next.js app router
+│   └── components/app/
+│       ├── Navbar.tsx       # Top nav with tab switching
+│       ├── SettingsModal.tsx # API keys + preferences
+│       ├── ProfileTab.tsx   # Resume upload + profile display
+│       ├── JobFeedTab.tsx   # Job feed with score rings + filters
+│       └── InsightsTab.tsx  # Market analytics
 ├── data/
-│   └── sample_resume.txt   # Sample resume for demo
+│   └── sample_resume.txt
+├── .env.example
 ├── requirements.txt
-└── .env.example
+└── start.bat               # One-click launch (Windows)
 ```
 
 ---
 
 ## Roadmap
 
-- [x] Resume Parser (Claude API)
-- [x] Job Discovery (JSearch API)  
-- [x] CareerFit Scoring Engine
+- [x] Resume Parser (local LLM via Ollama)
+- [x] Job Discovery (JSearch API)
+- [x] CareerFit Scoring Engine (parallel scoring)
+- [x] Next.js UI with dark theme + score rings
+- [x] Settings modal with API key management
+- [x] CSV export
 - [ ] ATS Score Checker
 - [ ] Resume Optimizer (per JD)
 - [ ] Market Intelligence Dashboard
 - [ ] Interview Prep Agent
 - [ ] Application Tracker
-- [ ] Email Notifications
-
----
-
-## Built In Public
-
-Following the build journey on [LinkedIn](https://linkedin.com/in/harsh-kumbhat-63235b207).
 
 ---
 
