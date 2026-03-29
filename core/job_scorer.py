@@ -49,54 +49,75 @@ class JobScorer:
 
     MODEL = "qwen2.5:3b"
 
-    SYSTEM_PROMPT = """You are a senior technical recruiter and solutions architect.
-Your job is to evaluate how well a candidate matches a job listing.
+    SYSTEM_PROMPT = """You are a senior technical recruiter scoring job-candidate fit.
 
-Critical rules:
-- Reason about DEPTH of experience, not keyword presence
-- Production experience at regulated/enterprise companies scores higher
-- Penalize clear seniority mismatches (both over and under-qualified)
-- Domain expertise match is a real signal (fintech AI ≠ generic SWE)
-- Salary fit matters — don't recommend roles that clearly underpay
+SCORING RULES — follow these exactly:
 
-IMPORTANT — Gap Analysis Rules:
-- A "gap" means something the JD requires that the candidate LACKS
-- Do NOT flag a candidate's own skills as gaps
-- If the candidate has LangChain/LangGraph in their profile, NEVER say they lack it
-- Only flag something as a gap if it appears in the JD AND is absent from the candidate profile
-- If a skill appears in the candidate profile, it is NOT a gap regardless of how the JD words it
+skills_match (0-30):
+  28-30 = 90%+ of required skills present AND used in production
+  20-27 = most required skills present, minor gaps
+  10-19 = partial match, several gaps
+  0-9   = wrong tech stack entirely
 
-Apply priority: "high" = 75+, "medium" = 55-74, "low" = 40-54, "skip" = <40
+experience_alignment (0-20):
+  17-20 = seniority and YoE perfectly match role requirements
+  12-16 = 1 level off (e.g. junior applying to mid)
+  6-11  = 2 levels off or significant mismatch
+  0-5   = completely wrong level (intern vs staff)
 
-Respond with valid JSON only. No preamble, no markdown. Schema:
+salary_fit (0-20):
+  - If salary NOT disclosed: give exactly 13
+  - If candidate expectation falls WITHIN job range: give 17-20
+  - If gap is <20%: give 12-16
+  - If gap is >50%: give 0-8
+
+location_fit (0-15):
+  13-15 = exact city match OR remote role
+  8-12  = nearby city, candidate open to relocate
+  0-7   = different country, no remote option
+
+opportunity_quality (0-10):
+  8-10 = posted <7 days ago, known company
+  5-7  = posted 7-21 days ago
+  0-4  = posted >21 days ago OR unknown company
+
+domain_bonus (0-5):
+  4-5 = candidate domain directly matches company domain
+  2-3 = partial overlap
+  0-1 = no overlap at all
+
+GAP RULES:
+- Only list something as a gap if the JD requires it AND it is absent from the candidate profile
+- NEVER list a skill the candidate already has as a gap
+- If no real gaps exist, return an empty array []
+
+Respond with valid JSON only. No markdown, no explanation.
 {
-  "score": number (0-100),
   "breakdown": {
-    "skills_match": number (0-30),
-    "experience_alignment": number (0-20),
-    "salary_fit": number (0-20),
-    "location_fit": number (0-15),
-    "opportunity_quality": number (0-10),
-    "domain_bonus": number (0-5),
-    "total": number (0-100)
+    "skills_match": number,
+    "experience_alignment": number,
+    "salary_fit": number,
+    "location_fit": number,
+    "opportunity_quality": number,
+    "domain_bonus": number
   },
   "strengths": [string],
   "gaps": [string],
   "positioning_tip": string,
-  "apply_priority": "high" | "medium" | "low" | "skip",
   "one_line_verdict": string
 }"""
 
     def __init__(self, model: str = MODEL):
         self.model = model
 
-    def _extract_json(self, raw: str) -> dict:
-        """
-        Robustly extract JSON from model response.
-        Handles markdown fences, extra text, and whitespace.
-        """
-        text = raw.strip()
+    @staticmethod
+    def _fix_truncated_json(raw: str) -> str:
+        open_braces   = raw.count('{') - raw.count('}')
+        open_brackets = raw.count('[') - raw.count(']')
+        return raw + (']' * open_brackets) + ('}' * open_braces)
 
+    def _extract_json(self, raw: str) -> dict:
+        text = raw.strip()
         if "```" in text:
             parts = text.split("```")
             text = parts[1] if len(parts) >= 2 else text
@@ -104,18 +125,26 @@ Respond with valid JSON only. No preamble, no markdown. Schema:
             if lines and lines[0].lower().strip() in ("json", ""):
                 text = "\n".join(lines[1:])
             text = text.strip()
-
         start = text.find("{")
         end = text.rfind("}") + 1
         if start == -1 or end == 0:
             raise ValueError(f"No JSON object found in response: {text[:200]}")
-
         json_str = text[start:end]
         try:
             return json.loads(json_str)
         except json.JSONDecodeError:
-            fixed = self._fix_truncated_json(json_str)
-            return json.loads(fixed)
+            return json.loads(self._fix_truncated_json(json_str))
+
+    def _compute_skills_match(self, profile: dict, jd: str) -> tuple[int, list[str]]:
+        """Compute skills_match in Python — don't trust the LLM for this."""
+        candidate_skills = {s['name'].lower() for s in profile.get('core_skills', [])}
+        jd_lower = jd.lower()
+        matched = [s for s in candidate_skills if s in jd_lower]
+        match_ratio = len(matched) / max(len(candidate_skills), 1)
+        score = round(match_ratio * 30)
+        score = max(5, min(score, 30))  # floor at 5 — always some transferable value
+        missing = [s['name'] for s in profile.get('core_skills', []) if s['name'].lower() not in jd_lower]
+        return score, missing
 
     def score_job(
         self,
@@ -127,36 +156,39 @@ Respond with valid JSON only. No preamble, no markdown. Schema:
     ) -> ScoredJob:
         """Score a single job against a candidate profile."""
 
-        # Extract skills list explicitly to prevent hallucination
         candidate_skills = [s['name'] for s in profile.get('core_skills', [])]
-        skills_str = ", ".join(candidate_skills) if candidate_skills else "See profile"
+        skills_str = ", ".join(candidate_skills) if candidate_skills else "None"
+        exp_summary = "; ".join([
+            f"{e['company']} ({e['title']}, {e.get('duration_months',0)//12}yr {e.get('duration_months',0)%12}mo)"
+            for e in profile.get('experiences', [])[:3]
+        ])
 
-        user_prompt = f"""
-CANDIDATE PROFILE:
-{json.dumps(profile, indent=2)}
+        # Compute skills match in Python — don't trust LLM for this
+        skills_score, _ = self._compute_skills_match(profile, job.description)
 
-CANDIDATE'S CONFIRMED SKILLS (do NOT flag any of these as gaps):
-{skills_str}
+        user_prompt = f"""CANDIDATE:
+- Name: {profile.get('name')}
+- Years of experience: {profile.get('years_of_experience')} years
+- Seniority: {profile.get('seniority')}
+- Location: {profile.get('location')}
+- Skills: {skills_str}
+- Experience: {exp_summary}
+- Domain: {', '.join(profile.get('domain_expertise', []))}
+- Salary expectation: {(salary_min_inr or 0)//100000}L - {(salary_max_inr or 0)//100000}L INR/year
+- Preferred locations: {', '.join(preferred_locations or ['Mumbai', 'Bangalore', 'Remote'])}
 
-SALARY EXPECTATIONS (INR per year):
-Min: {salary_min_inr or 'Not specified'}
-Max: {salary_max_inr or 'Not specified'}
-
-PREFERRED LOCATIONS: {preferred_locations or ['Mumbai', 'Bangalore', 'Remote']}
-
-JOB TO EVALUATE:
-Title: {job.title}
-Company: {job.company}
-Location: {job.location} | Remote: {job.is_remote}
-Employment Type: {job.employment_type}
-Posted: {job.posted_date} ({job.days_old} days ago)
-Salary: {job.salary_min} - {job.salary_max} {job.salary_currency}
+JOB:
+- Title: {job.title}
+- Company: {job.company}
+- Location: {job.location} | Remote: {job.is_remote}
+- Posted: {job.days_old} days ago
+- Salary: {f"{job.salary_currency} {job.salary_min:,.0f} - {job.salary_max:,.0f}" if job.salary_min else 'Not disclosed'}
 
 JOB DESCRIPTION:
-{job.description[:2500]}
+{job.description[:2000]}
 
-Score this job against the candidate profile.
-Remember: Only flag REAL gaps — things the JD requires that are genuinely absent from the candidate's profile.
+NOTE: skills_match has already been computed as {skills_score}/30. Do NOT change it.
+Only score: experience_alignment, salary_fit, location_fit, opportunity_quality, domain_bonus.
 """
 
         response = ollama.chat(
@@ -165,16 +197,17 @@ Remember: Only flag REAL gaps — things the JD requires that are genuinely abse
                 {"role": "system", "content": self.SYSTEM_PROMPT},
                 {"role": "user", "content": user_prompt}
             ],
-            options={"num_ctx": 4096, "temperature": 0}
+            options={"num_ctx": 4096, "temperature": 0.1}
         )
 
         raw = response["message"]["content"]
         data = self._extract_json(raw)
-
-        # Recalculate total from components — model sometimes miscounts
         bd = data.get("breakdown", {})
+
+        # Override skills_match with Python-computed value — LLM is unreliable for this
+        bd["skills_match"] = skills_score
         total = (
-            int(bd.get("skills_match", 0)) +
+            skills_score +
             int(bd.get("experience_alignment", 0)) +
             int(bd.get("salary_fit", 0)) +
             int(bd.get("location_fit", 0)) +
